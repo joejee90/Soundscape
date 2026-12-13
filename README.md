@@ -1,4 +1,4 @@
-# Soundscape V.2026.12.13
+# Soundscape V.2026.12.13.1
 
 ![Soundscape’s moonlit waves on the Pocket Deck](soundscape.gif)
 
@@ -9,6 +9,8 @@ Soundscape is an ambient instrument for the Nunomo Pocket Deck. Blend held chord
 1. Download the [latest release](https://github.com/joejee90/Soundscape/releases/latest) and unzip it.
 2. Copy the **contents** of `sd/` to the root of the microSD card. Replace `py/soundscape.py`, `lib/soundscape_dsp.mpy` and `soundscape/splash.xbmr` if prompted. Merge the folders to keep your presets, recordings and writing.
 3. Insert the card, plug in wired headphones and restart the Deck. Run `r soundscape` from the command line.
+
+**Upgrading from V.2026.12.13?** Replace only `/sd/py/soundscape.py` and restart the Deck.
 
 **Upgrading from 1.2.1 or earlier?** The synth and loops are much louder. Older presets open at 5% output or below. Raise it gradually under **Listen**, then save your preset again.
 

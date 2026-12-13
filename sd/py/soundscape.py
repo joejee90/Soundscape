@@ -13,7 +13,7 @@ import json
 import pdeck
 import esclib
 
-BUILD_VERSION = 'V.2026.12.13'
+BUILD_VERSION = 'V.2026.12.13.1'
 
 
 # Wavetable voices
@@ -501,8 +501,11 @@ def chord(s, step):
 
 def arp_pitches(s, notes):
     # Sorted pitches keep an open or extended voicing ascending across octaves.
-    return sorted(set(note + 12 * octave
-                      for octave in range(s['arp_octaves']) for note in notes))
+    pitches = set()
+    for octave in range(s['arp_octaves']):
+        for note in notes:
+            pitches.add(note + 12 * octave)
+    return sorted(pitches)
 
 
 def arp_note(s, notes, index, pitches=None):
@@ -1963,6 +1966,7 @@ WRITER_PATH = '/sd/soundscape/soundwriter.md'
 SPLASH_PATH = '/sd/soundscape/splash.xbmr'
 DROP_FRAME_MS = 40
 DROP_LIMIT = 24
+LETTER_FADE_MS = 800
 SPLASH_FRAME_MS = 80
 SPLASH_WIDTHS = (32, 40, 48, 56, 64)
 GLYPH_MAP = array('h', [0, 24, 24, 0, 0, 0, 32, 32])
@@ -2133,7 +2137,9 @@ def scale_splash(pixels, frames, width):
         return 'Splash', width, height, memoryview(pixels), frames
     stride = width // 8
     scaled = bytearray(stride * height * frames)
-    columns = tuple((2 * x + 1) * 16 // width for x in range(width))
+    columns = bytearray(width)
+    for x in range(width):
+        columns[x] = (2 * x + 1) * 16 // width
     for row in range(height * frames):
         source = ((2 * row + 1) * 8 // height) * 4
         dest = row * stride
@@ -2153,10 +2159,15 @@ def read_splash(path):
             if reserved or not 1 <= frames <= 12 or (width, height) != (32, 16):
                 return None
             pixels = source.read(64 * frames + 1)
-            if len(pixels) == 64 * frames:
-                return tuple(scale_splash(pixels, frames, w) for w in SPLASH_WIDTHS)
+            if len(pixels) != 64 * frames:
+                return None
     except OSError:
         return None
+    # Avoid nested generator bytecode here and in the per-frame expiry check.
+    sprites = []
+    for width in SPLASH_WIDTHS:
+        sprites.append(scale_splash(pixels, frames, width))
+    return tuple(sprites)
 
 
 class LetterDrop:
@@ -2218,7 +2229,7 @@ class LetterDrop:
         y = self.position(now)
         # Draw in reverse video so the same letter crosses sky, moon and waves.
         v.set_draw_color(2)
-        if age < 800:
+        if age < LETTER_FADE_MS:
             # Dissolve the glyph in eight interleaved pixel patterns.
             while self.fade < age // 100:
                 bits = self.texture[3]
@@ -2269,7 +2280,15 @@ class Soundwriter:
         self.document = SoundDocument(WRITER_PATH)
         self.keys = WriterKeys()
         self.drops = ()
-        self.splash = read_splash(SPLASH_PATH)
+        try:
+            self.splash = read_splash(SPLASH_PATH)
+        except (MemoryError, NotImplementedError, TypeError):
+            # The built-in ripple needs no sprite buffers.
+            self.splash = None
+        self.lifetime = LETTER_FADE_MS
+        if self.splash:
+            self.lifetime = max(self.lifetime, self.splash[0][4] * SPLASH_FRAME_MS)
+        self.animate = True
         self.steps = 0
         self.last_block = None
 
@@ -2294,7 +2313,7 @@ class Soundwriter:
             self.document.edit(char, now)
             if output:
                 self.steps += 1
-            if char not in (' ', '\t', '\n', '\b'):
+            if self.animate and char not in (' ', '\t', '\n', '\b'):
                 drop = LetterDrop(char, now)
                 self.drops = self.drops[-(DROP_LIMIT - 1):] + (drop,)
         if not active:
@@ -2309,8 +2328,17 @@ class Soundwriter:
             engine.writer_step(settings, now)
 
     def visible(self, now):
-        if self.drops and any(now >= d.impact + 960 for d in self.drops):
-            self.drops = tuple(d for d in self.drops if now < d.impact + 960)
+        # The display callback may still be drawing the previous tuple. Publish
+        # a new one only on expiry. Random fall times can reorder the landings.
+        cutoff = now - self.lifetime
+        for drop in self.drops:
+            if drop.impact <= cutoff:
+                remaining = []
+                for candidate in self.drops:
+                    if candidate.impact > cutoff:
+                        remaining.append(candidate)
+                self.drops = tuple(remaining)
+                break
         return self.drops
 
 
@@ -3100,7 +3128,15 @@ class App:
     def prepare(self):
         if self.page == 'scene':
             index = self.clock // SCENE_FRAME_MS % self.scene[4]
-            drops = self.writer.visible(self.clock) if self.writer else ()
+            drops = ()
+            if self.writer and self.writer.animate and self.writer.drops:
+                try:
+                    drops = self.writer.visible(self.clock)
+                except (MemoryError, NotImplementedError, TypeError) as exc:
+                    # An animation failure must not abandon unsaved text.
+                    self.writer.animate = False
+                    self.writer.drops = ()
+                    self.report_runtime_error('Letter animation', exc, self.e.live)
             if (drops or self.frame is None or self.frame[0] != 'scene'
                     or self.frame[1] != index or self.frame[3]):
                 self.frame = ('scene', index, self.scene, drops, self.clock)
