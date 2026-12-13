@@ -1,0 +1,13 @@
+.DS_Store
+._*
+__pycache__/
+*.pyc
+native/build/
+native/.mpy_ld_cache/
+native/*.mpy
+native/test_render
+sd/soundscape/preset.json*
+sd/soundscape/soundwriter.*
+sd/soundscape/last-error.log
+sd/soundscape/samples/*
+!sd/soundscape/samples/README.txt

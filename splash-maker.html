@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soundwriter splash maker</title>
+<style>
+:root{color-scheme:dark;background:#161715;color:#eeeae2;font:16px/1.5 system-ui,sans-serif}*{box-sizing:border-box}
+main{max-width:690px;margin:auto;padding:35px 24px 48px}h1{font:normal clamp(30px,6vw,48px)/1.05 Georgia,serif;margin:0 0 16px}p{margin:12px 0;color:#d2cec4}.controls{display:grid;gap:14px;margin:23px 0;padding:19px;border:1px solid #5f5b52}.controls label{display:grid;gap:6px;font-size:14px}input,button{font:inherit;width:100%;max-width:100%}input[type=text]{padding:7px 8px;background:#242420;border:1px solid #777269;border-radius:2px}button{border:0;padding:9px 13px;border-radius:3px;background:#f0dbba;color:#15130f;font-weight:650;cursor:pointer}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:2px solid #e9a776;outline-offset:3px}.preview{width:min(100%,400px);height:auto;image-rendering:pixelated;border:1px solid #5f5b52}.status{font-size:14px;min-height:22px}
+</style>
+<main>
+  <h1>Soundwriter splash maker</h1>
+  <p>Choose 1–12 numbered 32 × 16 PNGs from Pixquare. Draw in white on transparent or black. Centre the impact on the bottom row at pixel (16, 15), counting from zero. Each frame lasts 80 ms.</p>
+  <div class="controls">
+    <label>PNG frames <input id="files" type="file" accept=".png,image/png" multiple></label>
+    <button id="pack" disabled>Download XBMR</button>
+  </div>
+  <p id="status" class="status" role="status"></p>
+  <canvas id="preview" class="preview" width="32" height="16" aria-label="Splash preview" hidden></canvas>
+  <p>Copy <code>splash.xbmr</code> to <code>/sd/soundscape/</code> and relaunch Soundscape. The Deck scales the splash to each letter and adds a dark edge. The preview repeats here and plays once per letter on the Deck.</p>
+</main>
+<script>
+'use strict';
+const width = 32, height = 16, rowBytes = width / 8, frameBytes = rowBytes * height;
+const maxFrames = 12, maxPngBytes = 2 * 1024 * 1024;
+const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+
+function packPixels(pixels, target) {
+  for (let i = 0; i < width * height; i++) {
+    const at = 4 * i;
+    const luma = (77 * pixels[at] + 150 * pixels[at + 1] + 29 * pixels[at + 2]) >> 8;
+    if (luma * pixels[at + 3] >= 128 * 255) target[i >> 3] |= 0x80 >> (i & 7);
+  }
+}
+
+function packBuffer(count) {
+  const data = new Uint8Array(8 + frameBytes * count);
+  const header = new DataView(data.buffer);
+  header.setInt16(2, count, true);
+  header.setInt16(4, width, true);
+  header.setInt16(6, height, true);
+  return data;
+}
+
+async function pngBitmap(file) {
+  if (file.size > maxPngBytes) throw new Error('The PNG exceeds 2 MiB.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!signature.every((byte, index) => byte === bytes[index]) || bytes.length < 33) {
+    throw new Error('Choose a PNG frame.');
+  }
+  const fields = new DataView(bytes.buffer);
+  if (fields.getUint32(16) !== width || fields.getUint32(20) !== height) {
+    throw new Error('Use a 32 × 16 canvas.');
+  }
+  for (let at = 8; at + 12 <= bytes.length;) {
+    const length = fields.getUint32(at);
+    const tag = fields.getUint32(at + 4);
+    if (tag === 0x6163544c) throw new Error('Export still PNG frames.');
+    at += length + 12;
+  }
+  return createImageBitmap(file);
+}
+
+function showFrame(bits, canvas) {
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(width, height);
+  for (let i = 0; i < width * height; i++) {
+    const colour = bits[i >> 3] & (0x80 >> (i & 7)) ? 255 : 0;
+    const at = i * 4;
+    image.data[at] = image.data[at + 1] = image.data[at + 2] = colour;
+    image.data[at + 3] = 255;
+  }
+  context.putImageData(image, 0, 0);
+  canvas.hidden = false;
+}
+
+const files = document.getElementById('files');
+const pack = document.getElementById('pack');
+const status = document.getElementById('status');
+const preview = document.getElementById('preview');
+function frameOrder(file) {
+  const stem = file.name.slice(0, -4);
+  const split = stem.search(/[0-9]+$/);
+  return split === -1 ? [stem.toLowerCase(), -1] : [stem.slice(0, split).toLowerCase(), Number(stem.slice(split))];
+}
+
+let timer;
+files.addEventListener('change', () => {
+  clearInterval(timer);
+  const count = files.files.length;
+  preview.hidden = true;
+  pack.disabled = !count || count > maxFrames;
+  status.textContent = count > maxFrames ? 'Choose 12 frames or fewer.' : count ? `${count} frames selected.` : '';
+});
+
+pack.addEventListener('click', async () => {
+  const frames = [...files.files].sort((a, b) => {
+    const [aName, aNumber] = frameOrder(a), [bName, bNumber] = frameOrder(b);
+    if (aName !== bName) return aName < bName ? -1 : 1;
+    return aNumber - bNumber || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  });
+  if (frames.length < 1 || frames.length > maxFrames) return;
+  clearInterval(timer);
+  pack.disabled = files.disabled = true;
+  preview.hidden = true;
+  const data = packBuffer(frames.length);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', {willReadFrequently:true});
+  try {
+    for (let index = 0; index < frames.length; index++) {
+      const file = frames[index];
+      status.textContent = `Packing ${index + 1} / ${frames.length}…`;
+      const from = 8 + index * frameBytes;
+      const target = data.subarray(from, from + frameBytes);
+      try {
+        const bitmap = await pngBitmap(file);
+        try {
+          context.clearRect(0, 0, width, height);
+          context.drawImage(bitmap, 0, 0);
+          packPixels(context.getImageData(0, 0, width, height).data, target);
+        } finally {
+          bitmap.close();
+        }
+      } catch (error) {
+        throw new Error(`${file.name}: ${error.message}`);
+      }
+    }
+    let index = 0;
+    function nextFrame() {
+      const from = 8 + index * frameBytes;
+      showFrame(data.subarray(from, from + frameBytes), preview);
+      index = (index + 1) % frames.length;
+    }
+    nextFrame();
+    if (frames.length > 1) timer = setInterval(nextFrame, 80);
+    const url = URL.createObjectURL(new Blob([data], {type:'application/octet-stream'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'splash.xbmr';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    status.textContent = `${link.download} is ready.`;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    files.disabled = pack.disabled = false;
+  }
+});
+</script>
+</html>
