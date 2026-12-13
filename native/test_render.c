@@ -79,7 +79,7 @@ static void test_playback(void)
         put(clip+4*i+2, i%297 < 111 ? 16000 : -16000);
     }
     dsp_voice(&dsp, 0, DSP_ON, NULL, 0, 0);
-    dsp_sample(&dsp, DSP_ON, 0, 0);
+    dsp_sample(&dsp, DSP_ON, 1, 0);
     dsp_sample(&dsp, DSP_PITCH, 0.75f, 960);
     dsp_mic(&dsp, 0.58f, 960);
     dsp_filter(&dsp, 0, 5000, 0.72f, 0);
@@ -100,7 +100,7 @@ static void test_playback(void)
             if (absolute > magnitude)
                 magnitude = absolute;
         }
-        assert(magnitude > 25 && magnitude < 32767);
+        assert(magnitude > 25 && magnitude <= 30720);
     }
 
     dsp_reset(&dsp);
@@ -116,12 +116,52 @@ static void test_stereo_loop(void)
         put(clip + 4*i, 15000);
         put(clip + 4*i + 2, -10000);
     }
-    dsp_sample(&dsp, DSP_ON, 0, 0);
+    dsp_sample(&dsp, DSP_ON, 1, 0);
     dsp_sample(&dsp, DSP_PITCH, 1.5f, 0);
     dsp_render(&dsp, output, NULL, clip, DSP_BLOCK, 2, 0);
     assert(dsp.clip_pos == DSP_BLOCK / 2);
-    assert(dsp_read(output + 4*600) == 1500);
-    assert(dsp_read(output + 4*600 + 2) == -1000);
+    assert(dsp_read(output + 4*600) == 9000);
+    assert(dsp_read(output + 4*600 + 2) == -6000);
+    dsp_sample(&dsp, DSP_VOLUME, 0.5f, 100);
+    dsp_render(&dsp, output, NULL, clip, DSP_BLOCK, 2, DSP_BLOCK);
+    assert(dsp_read(output) > 8900);
+    assert(dsp_read(output + 4*100) == 4500);
+    assert(dsp_read(output + 4*100 + 2) == -3000);
+    dsp_sample(&dsp, DSP_VOLUME, 0, 0);
+    dsp_render(&dsp, output, NULL, clip, DSP_BLOCK, 2, DSP_BLOCK*2);
+    assert(!dsp_read(output) && dsp.sample_playing);
+}
+
+static void test_overload(void)
+{
+    dsp_init(&dsp);
+    dsp.table_frames = 1;
+    const float volume[] = {1}, hold[] = {0, 1, 0};
+    for (unsigned i = 0; i < DSP_VOICES; ++i) {
+        dsp_voice(&dsp, i, DSP_VOLUME, volume, 0, 0);
+        dsp_voice(&dsp, i, DSP_ADSR, hold, 0, 0);
+        dsp_voice(&dsp, i, DSP_ON, NULL, 0, 0);
+    }
+    for (int sign = -1; sign <= 1; sign += 2) {
+        dsp.table[0][0] = sign * 32767;
+        dsp_render(&dsp, output, NULL, NULL, 0, 1, 0);
+        int peak = sign * dsp_read(output);
+        assert(peak > 30000 && peak <= 30720);
+    }
+    /* A full-scale mic and a hard-panned loop sum to 1.1 / 0.5.
+     * The quiet channel must follow the same attenuation as the loud one. */
+    dsp_reset(&dsp);
+    for (unsigned i = 0; i < DSP_BLOCK; ++i) {
+        put(mic + 2*i, 32767);
+        put(clip + 4*i, 32767);
+        put(clip + 4*i + 2, 0);
+    }
+    dsp_mic(&dsp, 1, 0);
+    dsp_sample(&dsp, DSP_ON, 1, 0);
+    dsp_render(&dsp, output, mic, clip, DSP_BLOCK, 2, 0);
+    int left = dsp_read(output + 4*600), right = dsp_read(output + 4*600+2);
+    assert(left < 30720 && left > 20480);
+    assert(fabsf(left - 2.2f * right) < 3);
 }
 
 static float mic_response(float hz, unsigned *frame, unsigned blocks)
@@ -188,9 +228,9 @@ static void test_arp_overlay(void)
     dsp_voice(&dsp, 6, DSP_ADSR, pluck, 0, 256);
     dsp_voice(&dsp, 6, DSP_ON, NULL, 0, 256);
     dsp_render(&dsp, output, NULL, NULL, 0, 1, 0);
-    assert(dsp_read(output + 4*255) == 1250);
-    assert(dsp_read(output + 4*256) == 2500);
-    assert(dsp_read(output + 4*355) == 1250);
+    assert(dsp_read(output + 4*255) == 10000);
+    assert(dsp_read(output + 4*256) == 20000);
+    assert(dsp_read(output + 4*355) == 10000);
 }
 
 static void test_no_glide_attack(void)
@@ -204,12 +244,12 @@ static void test_no_glide_attack(void)
     dsp_voice(&dsp, 0, DSP_ADSR, envelope, 1, 0);
     dsp_voice(&dsp, 0, DSP_ON, NULL, 0, 0);
     dsp_render(&dsp, output, NULL, NULL, 0, 1, 0);
-    assert(dsp_read(output) == 1250);
+    assert(dsp_read(output) == 10000);
     dsp_voice(&dsp, 0, DSP_ADSR, envelope, 3600, 0);
     dsp_voice(&dsp, 0, DSP_RENOTE, pitch, 288, 0);
     dsp_render(&dsp, output, NULL, NULL, 0, 1, DSP_BLOCK);
     assert(dsp_read(output + 4*287) == 0);
-    assert(dsp_read(output + 4*640) > 90 && dsp_read(output + 4*640) < 150);
+    assert(dsp_read(output + 4*640) > 950 && dsp_read(output + 4*640) < 1000);
     assert(dsp.voices[0].pitch.left == 0);
     assert(dsp.voices[0].amp.left == 3120);
 }
@@ -295,6 +335,7 @@ int main(void)
     assert(dry == 0);
     assert(short_wash < standard && standard < long_wash);
     test_stereo_loop();
+    test_overload();
     test_chord_resonances();
     test_arp_overlay();
     test_no_glide_attack();

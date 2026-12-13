@@ -366,9 +366,11 @@ void dsp_sample(SoundscapeDSP *dsp, unsigned command, float value, unsigned fram
 {
     if (command == DSP_PITCH) {
         ramp(&dsp->sample_speed, value, frames);
-    } else if (command == DSP_ON) {
+    } else if (command == DSP_ON || command == DSP_VOLUME) {
+        if (command == DSP_VOLUME && !dsp->sample_playing)
+            return;
         dsp->sample_playing = 1;
-        ramp(&dsp->sample_gain, 0.2f, FRAME_RAMP);
+        ramp(&dsp->sample_gain, 0.6f * value, command == DSP_ON ? FRAME_RAMP : frames);
     } else {
         dsp->sample_playing = 0;
         dsp->clip_pos = 0;
@@ -480,7 +482,7 @@ static inline float resonance_limit(float value)
 
 static void add_resonances(Resonances *bank, float input, float *left, float *right)
 {
-    float level = next(&bank->gain);
+    float level = 0.5f * next(&bank->gain);
     if (!level)
         return;
     unsigned fading = bank->blend.left;
@@ -523,6 +525,20 @@ static void clip_frame(SoundscapeDSP *dsp, const uint8_t *clip, unsigned frames,
         dsp->clip_pos -= frames;
 }
 
+/* Leave normal peaks alone. Round off unusually large peaks before the first
+ * PCM16 conversion, preserving the stereo image. No envelope or auto gain. */
+static inline void limit_pair(float *left, float *right)
+{
+    float l = fabsf(*left), r = fabsf(*right);
+    float peak = l > r ? l : r;
+    if (peak <= 0.625f)
+        return;
+    float excess = peak - 0.625f;
+    float scale = (0.625f + excess / (1.0f + 3.2f * excess)) / peak;
+    *left *= scale;
+    *right *= scale;
+}
+
 static void write_pcm(uint8_t *bytes, float value)
 {
     float scaled = value * 32768.0f;
@@ -559,6 +575,8 @@ void dsp_render_frames(SoundscapeDSP *dsp, uint8_t *output, const uint8_t *mic,
         if (dsp->table_frames) {
             for (unsigned slot = 0; slot < DSP_VOICES; ++slot)
                 left += voice_frame(dsp, &dsp->voices[slot], tick);
+            /* Bring the quiet oscillator sum up before adding the loop and mic. */
+            left *= 4.0f;
         }
         right = left;
         if (clip && clip_frames && dsp->sample_playing)
@@ -572,15 +590,14 @@ void dsp_render_frames(SoundscapeDSP *dsp, uint8_t *output, const uint8_t *mic,
         last_mic = input;
         if (dsp->mic_noise_scale)
             input = trim_mic(dsp, input);
-        float room = input * next(&dsp->mic_gain);
+        /* Keep the original headroom on both mic paths, including the FX send. */
+        float room = 0.5f * input * next(&dsp->mic_gain);
         if (!wet_only) {
             left += room;
             right += room;
         }
         if (bank->gain.value || bank->gain.left)
             add_resonances(bank, input, &left, &right);
-        left *= 0.5f;
-        right *= 0.5f;
         for (unsigned slot = 0; slot < 2; ++slot) {
             ToneFilter *filter = &dsp->filters[slot];
             if (filter->active || filter->remaining) {
@@ -589,7 +606,8 @@ void dsp_render_frames(SoundscapeDSP *dsp, uint8_t *output, const uint8_t *mic,
                 right = filtered(filter, 1, right);
             }
         }
-        wash_frame(&dsp->wash, &left, &right, wet_only ? 0.5f * room : 0);
+        wash_frame(&dsp->wash, &left, &right, wet_only ? room : 0);
+        limit_pair(&left, &right);
         write_pcm(output + 4u * frame, left);
         write_pcm(output + 4u * frame + 2, right);
     }

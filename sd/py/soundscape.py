@@ -13,7 +13,7 @@ import json
 import pdeck
 import esclib
 
-BUILD_VERSION = 'v1.2.1'
+BUILD_VERSION = 'V.2026.12.13'
 
 
 # Wavetable voices
@@ -52,7 +52,7 @@ class Patch:
                  sustain, octaves, gains, echo_ms, feedback, morph,
                  motion_ms=0, reverb_mix=0, middle=(), chorus=0.0,
                  movement=DEFAULT_MOVEMENT, movement_amount=0,
-                 arp_spectra=(), arp_shape=None, arp_gain=1.0):
+                 arp_spectra=(), arp_shape=None, arp_gain=1.0, trim=1.0):
         self.name = name
         self.description = description
         self.attack_ms = attack_ms
@@ -72,6 +72,8 @@ class Patch:
         self.arp_spectra = arp_spectra
         self.arp_shape = arp_shape
         self.arp_gain = arp_gain
+        # Fixed compensation for quieter spectra and shorter envelopes.
+        self.trim = trim
 
     def voice_gain(self, voice):
         return self.gains[voice] if voice < len(self.gains) else 0.065
@@ -144,7 +146,7 @@ PATCHES = (
     Patch('Folded Air', 'Soft reed vowels trade places as the individual notes breathe.',
           ((1, 0.79), (2, 0.12), (3, 0.13)),
           ((1, 0.59), (4, 0.15), (5, 0.36), (6, -0.25), (7, 0.20)),
-          attack_ms=1400, decay_ms=4200, sustain=0.79,
+          attack_ms=1400, decay_ms=4200, sustain=0.79, trim=1.4,
           octaves=(0, 0, 1), gains=(0.13, 0.12, 0.095),
           echo_ms=335, feedback=0.43, morph=0.50, reverb_mix=29, chorus=0.22,
           middle=(((1, 0.66), (2, 0.11), (3, 0.55), (4, 0.13)),
@@ -153,7 +155,7 @@ PATCHES = (
     Patch('Chalk Strings', 'Plucked upper harmonics soften into a slowly swelling chord.',
           ((1, 0.85), (2, 0.46), (3, 0.33), (5, -0.23), (7, 0.19), (8, 0.13)),
           ((1, 1.0), (2, 0.12), (4, 0.08)),
-          attack_ms=38, decay_ms=1500, sustain=0.48,
+          attack_ms=38, decay_ms=1500, sustain=0.48, trim=1.6,
           octaves=(0, 1, 0), gains=(0.14, 0.11, 0.10),
           echo_ms=405, feedback=0.52, morph=0.70, motion_ms=470, reverb_mix=25,
           middle=(((1, 0.89), (2, 0.33), (3, -0.24), (6, 0.16)),),
@@ -161,7 +163,7 @@ PATCHES = (
     Patch('Rain Lanterns', 'Quiet bell tones rise at different moments inside the chord.',
           ((1, 0.79), (2, 0.19)),
           ((1, 0.61), (3, 0.25), (5, 0.41), (8, -0.22), (9, 0.15)),
-          attack_ms=220, decay_ms=2200, sustain=0.67,
+          attack_ms=220, decay_ms=2200, sustain=0.67, trim=1.8,
           octaves=(0, 1, 1), gains=(0.16, 0.125, 0.12),
           echo_ms=590, feedback=0.49, morph=0.55, reverb_mix=38, chorus=0.14,
           middle=(((1, 0.79), (2, -0.20), (4, 0.42), (7, 0.16)),
@@ -184,7 +186,7 @@ PATCHES = (
           arp_spectra=(pulse_wave(0.5, 11),), arp_shape=(4, 45), arp_gain=1.5),
     Patch('Fault Line', 'Hard-sync saws tear through the chord as Tone moves.',
           sync_saw(1.34, 15), sync_saw(4.42, 15),
-          attack_ms=17, decay_ms=920, sustain=0.71,
+          attack_ms=17, decay_ms=920, sustain=0.71, trim=1.15,
           octaves=(0, 0, -1), gains=(0.19, 0.155, 0.14, 0.095),
           echo_ms=360, feedback=0.34, morph=0.52, reverb_mix=14, chorus=0.51,
           middle=(sync_saw(2.7, 15),), motion_ms=155,
@@ -193,7 +195,7 @@ PATCHES = (
     Patch('Relay Garden', 'Stepped waves flicker around a low chord and brittle arp ticks.',
           stepped_wave((0.2, 0.9, 0.2, 0.55, -0.75, -0.32, -0.92, 0.1), 14),
           stepped_wave((0.83, -0.28, 1.0, 0.29, -0.88, 0.30, -0.64, -0.32), 14),
-          attack_ms=12, decay_ms=410, sustain=0.67,
+          attack_ms=12, decay_ms=410, sustain=0.67, trim=1.15,
           octaves=(-1, 1, 0), gains=(0.193, 0.14, 0.135, 0.09),
           echo_ms=238, feedback=0.41, morph=0.48, reverb_mix=8,
           movement=Movement(1130, 0.50, 820, 0.72, 4), movement_amount=94,
@@ -285,7 +287,7 @@ CONTROL_TARGETS = (
 
 # These keys are saved as explicit overrides. Missing values follow the timbre.
 EFFECT_VALUES = (
-    ('arp_balance', 'Arp / chord balance', 'The first number is the arp share. 50 / 50 gives both parts equal weight.', 0, 100),
+    ('arp_balance', 'Arp / chord balance', 'At 50 / 50 both play at full level. Move left to fade the arp or right to fade the chord.', 0, 100),
     ('tone', 'Tone', 'Set the synth colour. Set Timbre motion to 0% to keep it steady.', 0, 100),
     ('timbre_motion', 'Timbre motion', 'Set how much individual synth notes swell and change colour.', 0, 100),
     ('delay_ms', 'Delay time', 'Set the gap between repeats in milliseconds.', 70, 740),
@@ -298,7 +300,8 @@ EFFECT_VALUES = (
     ('pan', 'Stereo pan', 'Set the balance from left (-100) to right (+100).', -100, 100),
     ('sample_speed', 'Sample speed', 'Set the loop speed. 100% plays at original speed.', 50, 150),
 )
-EFFECT_STEPS = {'arp_balance': 5, 'tone': 2, 'timbre_motion': 5, 'delay_ms': 10, 'delay_feedback': 1,
+EFFECT_STEPS = {'arp_balance': 5, 'synth_level': 5, 'sample_level': 5,
+                'tone': 2, 'timbre_motion': 5, 'delay_ms': 10, 'delay_feedback': 1,
                 'reverb_mix': 1, 'reverb_tail': 10, 'filter_cutoff': 2, 'notch_sweep': 2,
                 'chorus': 2, 'pan': 5, 'sample_speed': 2}
 EFFECT_BY_TARGET = {TONE: 'tone', ECHO_TIME: 'delay_ms', ECHO_FEEDBACK: 'delay_feedback',
@@ -342,7 +345,7 @@ MODE_DRONE_ARP, MODE_DRONE, MODE_ARP, MODE_SAMPLE, MODE_MIC, MODE_WRITER = range
 LAYERED_MODES = (MODE_DRONE_ARP, MODE_WRITER)
 DRONE_MODES = (MODE_DRONE,) + LAYERED_MODES
 ARP_MODES = (MODE_ARP, MODE_DRONE_ARP)
-PRESET_VERSION = 3
+PRESET_VERSION = 4
 GLIDE_TIMES = (0, 50, 100, 150, 200, 250, 350, 500, 750, 1000, 1250, 1500,
                2000, 2500, 3000, 4000, 5000, 6000, 8000, 10000, 12000, 16000, 20000)
 GLIDE_MAX_MS = GLIDE_TIMES[-1]
@@ -389,7 +392,7 @@ LFO_CHORD_QUARTERS = (1, 2, 4, 8, 16, 32)
 DEFAULT = dict(preset_version=PRESET_VERSION, mode=MODE_DRONE_ARP, patch=0, root=0, scale=1, seconds=8, voicing=0,
                glide_ms=0, level=10, mic_gain=30, mic_mix=58, mic_resonance=35, mic_agc=0, mic_noise=0,
                lfo_enabled=0, lfo_target=1, lfo_sync=0, lfo_period=120, lfo_chords=2, lfo_depth=45,
-               layer_sample=0,
+               layer_sample=0, synth_level=100, sample_level=100,
                raw_rate=24000, raw_ch=1, progression=[0, 5, 3, 4],
                arp_pattern=0, arp_rate=2, arp_octaves=1,
                map_x=1, map_y=2, map_slider=REVERB_MIX)
@@ -400,6 +403,7 @@ MODEL_LIMITS = dict(mode=(MODE_DRONE_ARP, MODE_WRITER), patch=(0, len(PATCHES) -
                     lfo_enabled=(0, 1), lfo_target=(1, 3), lfo_sync=(0, 1), lfo_period=(5, 300),
                     lfo_chords=(0, len(LFO_CHORD_QUARTERS) - 1), lfo_depth=(0, 100),
                     raw_rate=(8000, 48000), raw_ch=(1, 2), layer_sample=(0, 1),
+                    synth_level=(0, 100), sample_level=(0, 100),
                     arp_pattern=(0, len(ARP_PATTERNS) - 1),
                     arp_rate=(0, len(ARP_RATES) - 1), arp_octaves=(1, 3))
 for mapping in ('map_x', 'map_y', 'map_slider'):
@@ -422,11 +426,15 @@ def settings(data=None, stored=False):
         if stored:
             version = data.get('preset_version')
             if version != PRESET_VERSION:
+                # Old presets can auto-start at 100% with the much quieter mix.
+                # Leave the SD file untouched until the user saves a new level.
+                out['level'] = min(out['level'], 5)
+            if version not in (3, PRESET_VERSION):
                 old_modes = (MODE_DRONE, MODE_DRONE_ARP, MODE_DRONE_ARP, MODE_SAMPLE,
                              MODE_MIC, MODE_ARP, MODE_DRONE_ARP)
                 old_mode = data.get('mode')
                 out['mode'] = old_modes[old_mode] if type(old_mode) is int and 0 <= old_mode < len(old_modes) else MODE_DRONE_ARP
-            if version not in (2, PRESET_VERSION):
+            if version not in (2, 3, PRESET_VERSION):
                 # The original four timbres occupied indices 12 through 15 in v0.10.
                 old_patch = data.get('patch')
                 out['patch'] = old_patch - 12 if type(old_patch) is int and 12 <= old_patch <= 15 else 0
@@ -789,7 +797,7 @@ def load_dsp():
         import soundscape_dsp
     except ImportError:
         raise RuntimeError('Install soundscape_dsp.mpy in /sd/lib')
-    if getattr(soundscape_dsp, 'API_VERSION', None) != 5:
+    if getattr(soundscape_dsp, 'API_VERSION', None) != 6:
         raise RuntimeError('Update soundscape_dsp.mpy in /sd/lib')
     return soundscape_dsp
 
@@ -843,14 +851,20 @@ class PCMClip:
         self.graph = graph
         self.data, self.channels = PCM_EMPTY, 1
         self.playing = False
+        self.level = 1.0
 
     def set_sample(self, data, channels):
         self.stop_all()
         self.data, self.channels = data, channels
 
     def play(self):
-        self.graph.control(DSP_SAMPLE, DSP_ON)
+        self.graph.control(DSP_SAMPLE, DSP_ON, self.level)
         self.playing = True
+
+    def set_level(self, percent):
+        self.level = percent / 100
+        if self.playing:
+            self.graph.control(DSP_SAMPLE, DSP_VOLUME, self.level, milliseconds=90)
 
     def speed(self, value, milliseconds=0):
         self.graph.control(DSP_SAMPLE, DSP_PITCH, value, milliseconds=milliseconds)
@@ -1049,6 +1063,7 @@ class Engine:
         self.arp_due = self.arp_index = self.arp_slot = self.arp_last_tick = 0
         self.arp_cache = None
         self.arp_balance = 0.5
+        self.arp_level = self.chord_level = self.synth_level = 1.0
         self.tone_state = None
         self.timbre_started = None
         self.echo_state = None
@@ -1375,6 +1390,8 @@ class Engine:
         self.set_mic_resonance(settings['mic_resonance'])
         self.set_mic_noise(settings['mic_noise'])
         self.set_level(settings['level'])
+        self.s.set_level(settings['sample_level'])
+        self.set_synth_level(settings['synth_level'])
         self.change_sound(settings, step)
 
     def change_sound(self, settings, step):
@@ -1464,18 +1481,32 @@ class Engine:
 
     def voice_gain(self, patch, voice):
         layered = self.play_mode in LAYERED_MODES
+        scale = patch.trim * self.synth_level
         if voice >= ARP_FIRST:
-            gain = patch.voice_gain(voice - ARP_FIRST) * patch.arp_gain
-            return gain * self.arp_balance if layered else gain
-        gain = patch.voice_gain(voice)
-        return gain * (1 - self.arp_balance) if layered else gain
+            gain = patch.voice_gain(voice - ARP_FIRST) * patch.arp_gain * scale
+            return gain * self.arp_level if layered else gain
+        gain = patch.voice_gain(voice) * scale
+        return gain * self.chord_level if layered else gain
 
     def is_arp_voice(self, voice):
         return voice >= ARP_FIRST or (voice == CHORUS_VOICE and self.play_mode == MODE_ARP)
 
     def chorus_level(self):
-        amount = 0.045 * self.chorus
-        return amount * (1 - self.arp_balance) if self.play_mode in LAYERED_MODES else amount
+        amount = 0.045 * self.chorus * PATCHES[self.patch_index].trim * self.synth_level
+        return amount * self.chord_level if self.play_mode in LAYERED_MODES else amount
+
+    def set_synth_level(self, percent):
+        level = percent / 100
+        if self.synth_level != level:
+            self.synth_level = level
+            self.refresh_voice_levels()
+
+    def refresh_voice_levels(self):
+        if self.tone_state is None or self.play_mode in (MODE_MIC, MODE_SAMPLE):
+            return
+        self.update_timbre_movement(self.mod_clock)
+        if self.chorus_playing:
+            self.w.volume(CHORUS_VOICE, self.chorus_level(), 90)
 
     def apply_patch(self, index):
         if self.table_index == index:
@@ -1513,10 +1544,12 @@ class Engine:
             balance = value / 100
             if balance != self.arp_balance:
                 self.arp_balance = balance
-                if self.play_mode in LAYERED_MODES and self.tone_state is not None:
-                    self.update_timbre_movement(self.mod_clock)
-                    if self.chorus_playing:
-                        self.w.volume(CHORUS_VOICE, self.chorus_level(), 90)
+                # Keep the displayed ratio, with the louder part always at unity.
+                maximum = max(value, 100 - value)
+                self.arp_level = value / maximum
+                self.chord_level = (100 - value) / maximum
+                if self.play_mode in LAYERED_MODES:
+                    self.refresh_voice_levels()
         elif key in ('tone', 'timbre_motion'):
             if self.table_index is None or self.play_mode in (MODE_MIC, MODE_SAMPLE):
                 return
@@ -2426,6 +2459,8 @@ SECTIONS = (
         ('mic_mix', 'Room mix', 'Set the room volume and how much mic signal feeds the reverb.', 0, 100),
         ('mic_resonance', 'Mic resonance', 'Blend in tones tuned to the current chord. Sounds near the mic bring them out.', 0, 100),
         ('level', 'Output level', 'Set the overall listening level for the selected output.', 1, 100),
+        ('synth_level', 'Synth level', 'Turn down chords and arp together to hear more of the room or sample.', 0, 100),
+        ('sample_level', 'Sample level', 'Adjust the loop without changing the synth or mic.', 0, 100),
     )),
     ('Sound', (
         ('mode', 'Mode', '', 0, len(MODES) - 1),
@@ -2577,6 +2612,8 @@ class App:
         if not isinstance(data, dict):
             raise ValueError('Invalid preset')
         loaded = settings(data, stored=True)
+        if data.get('preset_version') != PRESET_VERSION and data.get('level') != loaded['level']:
+            self.message = 'Older preset. Check Output level before saving again.'
         loaded['startup'] = data.get('startup')
         return loaded
 
@@ -2701,7 +2738,8 @@ class App:
                 return
             self.apply_preset(loaded)
             self.schedule_chord()
-            self.message = 'Preset loaded'
+            if not self.message:
+                self.message = 'Preset loaded'
         elif action == 'exit':
             self.done = True
 
@@ -2780,6 +2818,10 @@ class App:
             self.e.set_mic_resonance(value)
         elif key == 'level':
             self.e.set_level(value)
+        elif key == 'synth_level':
+            self.e.set_synth_level(value)
+        elif key == 'sample_level':
+            self.e.s.set_level(value)
         elif key == 'layer_sample':
             self.e.set_layer_sample(value)
         elif key in ('lfo_enabled', 'lfo_target', 'lfo_sync', 'lfo_period', 'lfo_chords', 'lfo_depth'):
@@ -3022,7 +3064,7 @@ class App:
             return LFO_CHORD_NAMES[value]
         if key == 'lfo_period':
             return '%d.%d s' % (value // 10, value % 10)
-        if key in ('mic_mix', 'mic_resonance', 'level', 'lfo_depth'):
+        if key in ('mic_mix', 'mic_resonance', 'level', 'synth_level', 'sample_level', 'lfo_depth'):
             return '%d%%' % value
         return '%d s' % value if value is not None else ''
 

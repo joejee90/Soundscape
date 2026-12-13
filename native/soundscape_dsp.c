@@ -133,9 +133,9 @@ static mp_obj_t control(size_t n_args, const mp_obj_t *args)
         break;
     case 4: {
         unsigned command = get_uint(args[2], DSP_STOP);
-        if (command != DSP_PITCH && command != DSP_ON && command != DSP_STOP)
+        if (command != DSP_PITCH && command != DSP_ON && command != DSP_STOP && command != DSP_VOLUME)
             mp_raise_ValueError("Invalid sample command");
-        dsp_sample(dsp, command, get_float(args[3], 0, 2), frames);
+        dsp_sample(dsp, command, get_float(args[3], 0, command == DSP_PITCH ? 2 : 1), frames);
         break;
     }
     case 5:
@@ -201,7 +201,7 @@ mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *a
     mp_store_global(MP_QSTR__data_owner,
         mp_obj_new_bytearray_by_ref(sizeof(native_data_anchor), &native_data_anchor));
     mp_store_global(MP_QSTR__native_owner, MP_OBJ_FROM_PTR(self));
-    mp_store_global(MP_QSTR_API_VERSION, mp_obj_new_int(5));
+    mp_store_global(MP_QSTR_API_VERSION, mp_obj_new_int(6));
     mp_store_global(MP_QSTR_state_bytes, MP_OBJ_FROM_PTR(&state_bytes_obj));
     mp_store_global(MP_QSTR_init, MP_OBJ_FROM_PTR(&init_obj));
     mp_store_global(MP_QSTR_reset, MP_OBJ_FROM_PTR(&reset_obj));
