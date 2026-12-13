@@ -25,8 +25,8 @@ For a Home shortcut, add [the Soundscape entry](launcher-entry.json) to the exis
 | A | Select or apply |
 | Left / right | Change the proposed value |
 | B | Cancel or go back |
-| Touchpad X / Y | Adjust tone and delay time |
-| Slider | Adjust reverb mix |
+| Touchpad X / Y | Assignable effects adjuster |
+| Slider | Assignable effect adjuster |
 | Bottom right | Save pending writing and exit |
 
 ## Playing
